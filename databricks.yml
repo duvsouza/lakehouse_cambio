@@ -1,10 +1,11 @@
-# Job do projeto final como código (Declarative Automation Bundle / Asset Bundle).
+# Jobs do projeto como código (Declarative Automation Bundle / Asset Bundle).
 # O host fica no perfil do CLI (~/.databrickscfg), não aqui:
 #   databricks auth login --host https://<seu-workspace>.cloud.databricks.com --profile lakehouse
 #   databricks bundle validate -p lakehouse
 #   databricks bundle deploy   -p lakehouse
-#   databricks bundle run pipeline_cambio -p lakehouse
-#   databricks bundle run pipeline_cambio -p lakehouse --params ano=2025,extrair=nao
+#   databricks bundle run pipeline_cambio   -p lakehouse
+#   databricks bundle run testes_aceitacao  -p lakehouse
+#   databricks bundle run pipeline_cambio   -p lakehouse --params ano=2025,extrair=nao
 bundle:
   name: lakehouse-cambio
 
@@ -21,6 +22,8 @@ resources:
           default: "2025"
         - name: extrair
           default: "sim"
+        - name: job_run_id
+          default: "{{job.run_id}}"  # liga métricas, DQ e auditoria à execução
 
       tasks:
         # Bronze: o mesmo notebook, uma task por moeda, em paralelo
@@ -58,6 +61,39 @@ resources:
           depends_on: [{ task_key: silver_gbp }]
           notebook_task:
             notebook_path: ./notebooks/04_gold.sql
+            base_parameters: { silver: cambio.silver, gold: cambio.gold, moedas_esperadas: "USD,EUR,GBP" }
+
+        # Auditoria: roda mesmo se algo falhar e grava status/duração/erro de cada task
+        - task_key: auditoria
+          run_if: ALL_DONE
+          depends_on:
+            - task_key: bronze_usd
+            - task_key: bronze_eur
+            - task_key: bronze_gbp
+            - task_key: silver_usd
+            - task_key: silver_eur
+            - task_key: silver_gbp
+            - task_key: gold
+          notebook_task:
+            notebook_path: ./notebooks/05_auditoria.py
+
+    # Testes de aceitação com dados sintéticos em cambio.teste (separados da execução normal)
+    testes_aceitacao:
+      name: testes_aceitacao
+      max_concurrent_runs: 1
+      tasks:
+        - task_key: teste_silver
+          notebook_task:
+            notebook_path: ./testes/teste_silver.py
+        - task_key: gold_no_schema_de_teste
+          depends_on: [{ task_key: teste_silver }]
+          notebook_task:
+            notebook_path: ./notebooks/04_gold.sql
+            base_parameters: { silver: cambio.teste, gold: cambio.teste, moedas_esperadas: "USD,EUR" }
+        - task_key: teste_gold
+          depends_on: [{ task_key: gold_no_schema_de_teste }]
+          notebook_task:
+            notebook_path: ./testes/teste_gold.py
 
 targets:
   dev:
