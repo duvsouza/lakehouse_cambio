@@ -1,0 +1,65 @@
+# Job do projeto final como código (Declarative Automation Bundle / Asset Bundle).
+# O host fica no perfil do CLI (~/.databrickscfg), não aqui:
+#   databricks auth login --host https://<seu-workspace>.cloud.databricks.com --profile lakehouse
+#   databricks bundle validate -p lakehouse
+#   databricks bundle deploy   -p lakehouse
+#   databricks bundle run pipeline_cambio -p lakehouse
+#   databricks bundle run pipeline_cambio -p lakehouse --params ano=2025,extrair=nao
+bundle:
+  name: lakehouse-cambio
+
+resources:
+  jobs:
+    pipeline_cambio:
+      name: pipeline_cambio
+      max_concurrent_runs: 1
+
+      # Parâmetros do Job: valem para todas as tasks. A moeda NÃO é parâmetro do Job,
+      # porque o parâmetro do Job vence o base_parameters da task.
+      parameters:
+        - name: ano
+          default: "2025"
+        - name: extrair
+          default: "sim"
+
+      tasks:
+        # Bronze: o mesmo notebook, uma task por moeda, em paralelo
+        - task_key: bronze_usd
+          notebook_task:
+            notebook_path: ./notebooks/bronze_ingestao.py
+            base_parameters: { moeda: USD }
+        - task_key: bronze_eur
+          notebook_task:
+            notebook_path: ./notebooks/bronze_ingestao.py
+            base_parameters: { moeda: EUR }
+        - task_key: bronze_gbp
+          notebook_task:
+            notebook_path: ./notebooks/bronze_ingestao.py
+            base_parameters: { moeda: GBP }
+
+        # Silver: em fila, porque três MERGE ao mesmo tempo na mesma tabela podem dar ConcurrentAppendException
+        - task_key: silver_usd
+          depends_on: [{ task_key: bronze_usd }]
+          notebook_task:
+            notebook_path: ./notebooks/03_silver.py
+            base_parameters: { moeda: USD }
+        - task_key: silver_eur
+          depends_on: [{ task_key: bronze_eur }, { task_key: silver_usd }]
+          notebook_task:
+            notebook_path: ./notebooks/03_silver.py
+            base_parameters: { moeda: EUR }
+        - task_key: silver_gbp
+          depends_on: [{ task_key: bronze_gbp }, { task_key: silver_eur }]
+          notebook_task:
+            notebook_path: ./notebooks/03_silver.py
+            base_parameters: { moeda: GBP }
+
+        - task_key: gold
+          depends_on: [{ task_key: silver_gbp }]
+          notebook_task:
+            notebook_path: ./notebooks/04_gold.sql
+
+targets:
+  dev:
+    mode: development
+    default: true
