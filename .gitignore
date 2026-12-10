@@ -1,0 +1,22 @@
+# Estado local do Databricks CLI / Asset Bundles (gerado no deploy, nunca versionar)
+.databricks/
+
+# Credenciais e variáveis locais
+.databrickscfg
+.env
+*.env
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Notebooks e editores
+.ipynb_checkpoints/
+.vscode/
+.idea/
+
+# Sistema operacional
+.DS_Store
+Thumbs.db
